@@ -10,6 +10,7 @@ const fs = require("fs");
 const path = require("path");
 const Database = require("better-sqlite3");
 const { startTelegramBackup } = require("./telegram-backup");
+const registerFeatures = require("./features");
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -29,6 +30,7 @@ CREATE TABLE IF NOT EXISTS watchlist (user_id INTEGER NOT NULL REFERENCES users(
 CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, actor_id INTEGER, event TEXT NOT NULL, detail TEXT DEFAULT '', created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 `);
 db.pragma("foreign_keys = ON");
+db.exec("CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at TEXT DEFAULT CURRENT_TIMESTAMP, expires_at TEXT NOT NULL, revoked INTEGER NOT NULL DEFAULT 0);");
 
 const adminEmail = String(process.env.ADMIN_EMAIL || "").toLowerCase().trim();
 const adminPassword = process.env.ADMIN_PASSWORD || "";
@@ -37,10 +39,10 @@ if (adminEmail && adminPassword && !db.prepare("SELECT id FROM users WHERE email
 }
 const log = (actor, event, detail="") => db.prepare("INSERT INTO audit(actor_id,event,detail) VALUES(?,?,?)").run(actor || null, event, String(detail).slice(0,500));
 const safeUser = u => ({id:u.id,email:u.email,role:u.role});
-const sign = u => jwt.sign({sub:u.id,role:u.role}, JWT_SECRET, {expiresIn:"12h",issuer:"kryzowatch"});
+const sign = u => { const sid=crypto.randomUUID(), expiry=new Date(Date.now()+43200000).toISOString(); db.prepare("INSERT INTO sessions(id,user_id,expires_at) VALUES(?,?,?)").run(sid,u.id,expiry); return jwt.sign({sub:u.id,role:u.role,sid}, JWT_SECRET, {expiresIn:"12h",issuer:"kryzowatch"}); };
 const auth = (req,res,next) => {
   const token = (req.headers.authorization || "").replace(/^Bearer\s+/i,"");
-  try { const p=jwt.verify(token,JWT_SECRET,{issuer:"kryzowatch"}); req.user=db.prepare("SELECT id,email,role FROM users WHERE id=?").get(p.sub); if(!req.user) return res.status(401).json({error:"Account not found"}); next(); }
+  try { const p=jwt.verify(token,JWT_SECRET,{issuer:"kryzowatch"}); const active=db.prepare("SELECT id FROM sessions WHERE id=? AND user_id=? AND revoked=0 AND expires_at>CURRENT_TIMESTAMP").get(p.sid,p.sub); if(!active)return res.status(401).json({error:"Session expired or revoked"}); req.user=db.prepare("SELECT id,email,role FROM users WHERE id=?").get(p.sub); if(!req.user) return res.status(401).json({error:"Account not found"}); next(); }
   catch { return res.status(401).json({error:"Please sign in"}); }
 };
 const admin = (req,res,next) => req.user?.role === "admin" ? next() : res.status(403).json({error:"Admin access required"});
@@ -126,6 +128,7 @@ app.post("/api/admin/episodes",auth,admin,(req,res)=>{
 });
 app.delete("/api/admin/episodes/:id",auth,admin,(req,res)=>{db.prepare("DELETE FROM episodes WHERE id=?").run(Number(req.params.id));log(req.user.id,"episode_delete",req.params.id);res.json({ok:true});});
 app.get("/api/admin/users",auth,admin,(req,res)=>res.json(db.prepare("SELECT id,email,role,created_at FROM users ORDER BY id DESC LIMIT 200").all()));
+registerFeatures(app,db,auth,admin,log);
 app.use((err,req,res,next)=>{if(res.headersSent)return next(err);res.status(400).json({error:"Request rejected"});});
 app.listen(PORT,()=>console.log("Kryzowatch listening on port "+PORT));
 startTelegramBackup(db);
