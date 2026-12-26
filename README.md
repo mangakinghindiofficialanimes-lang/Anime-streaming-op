@@ -40,3 +40,16 @@ Only add media that you own or are authorised to distribute. Store authorised HT
 
 ## Deployment
 Deploy on a Node.js host with persistent disk storage for SQLite, set all environment variables, use HTTPS, and configure the host's health checks for `/api/health`. For multi-instance production deployments, replace SQLite with a managed database and use a shared session/rate-limit store.
+
+
+## Encrypted Telegram database backups
+The live SQLite database must remain on the hosting server's persistent disk. Kryzowatch can send an AES-256-GCM encrypted snapshot to a **private Telegram database channel** every 60 seconds, but uploads only when the database content has changed. This avoids flooding the channel with identical copies.
+
+Configure these server environment variables (never put them in GitHub or browser code):
+- `TELEGRAM_BOT_TOKEN`: token from your Telegram bot.
+- `TELEGRAM_DATABASE_CHANNEL_ID`: numeric channel ID (normally starts with `-100`); add the bot to the private channel and grant permission to post.
+- `BACKUP_ENCRYPTION_KEY`: base64-encoded 32-byte key. Generate one with `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`.
+
+The scheduler makes a backup at startup and then checks every minute. If nothing changed, it skips the upload. The encrypted file format begins with `KRYZOWATCH1`, followed by the 12-byte nonce, 16-byte authentication tag and encrypted SQLite snapshot. Keep the encryption key somewhere separate and secure: **without it, backups cannot be restored**. Do not send bot tokens or encryption keys in chat or commit them to the repository.
+
+This is an encrypted backup implementation, not a live database hosted by Telegram. Telegram Bot API upload limits, hosting disk persistence, network availability and backup retention still apply. Test restore procedures before relying on backups. Only store account data you are authorised to process, and protect backups because they contain personal information.
