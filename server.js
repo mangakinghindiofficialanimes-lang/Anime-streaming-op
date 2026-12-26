@@ -9,6 +9,7 @@ const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const Database = require("better-sqlite3");
+const { startTelegramBackup } = require("./telegram-backup");
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -127,3 +128,4 @@ app.delete("/api/admin/episodes/:id",auth,admin,(req,res)=>{db.prepare("DELETE F
 app.get("/api/admin/users",auth,admin,(req,res)=>res.json(db.prepare("SELECT id,email,role,created_at FROM users ORDER BY id DESC LIMIT 200").all()));
 app.use((err,req,res,next)=>{if(res.headersSent)return next(err);res.status(400).json({error:"Request rejected"});});
 app.listen(PORT,()=>console.log("Kryzowatch listening on port "+PORT));
+startTelegramBackup(db);
