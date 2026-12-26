@@ -53,3 +53,22 @@ Configure these server environment variables (never put them in GitHub or browse
 The scheduler makes a backup at startup and then checks every minute. If nothing changed, it skips the upload. The encrypted file format begins with `KRYZOWATCH1`, followed by the 12-byte nonce, 16-byte authentication tag and encrypted SQLite snapshot. Keep the encryption key somewhere separate and secure: **without it, backups cannot be restored**. Do not send bot tokens or encryption keys in chat or commit them to the repository.
 
 This is an encrypted backup implementation, not a live database hosted by Telegram. Telegram Bot API upload limits, hosting disk persistence, network availability and backup retention still apply. Test restore procedures before relying on backups. Only store account data you are authorised to process, and protect backups because they contain personal information.
+
+
+## Expanded platform features
+
+- User profiles with display name, avatar URL and short bio.
+- Continue-watching history and a progress API for player integrations.
+- Personalised discovery endpoint based on catalogue popularity and watchlist exclusions.
+- Admin membership controls for manually managed plans. No card or payment data is collected; connect a compliant payment provider before selling subscriptions.
+- Revocable login sessions and an admin security activity feed.
+- Optional Telegram media-channel upload API (`POST /api/admin/media`, multipart field `file`, kind `poster`, `banner` or `episode`). Uploads are limited to 20 MB and require `TELEGRAM_MEDIA_CHANNEL_ID` as well as the bot token. Media uploads are stored as Telegram file references in the local database.
+
+### Restore an encrypted database backup
+
+1. Stop the Kryzowatch server.
+2. Download the encrypted `.kwb` backup document from the private Telegram database channel using Telegram.
+3. Keep a copy of the current database and run `BACKUP_ENCRYPTION_KEY='your-key' node restore-backup.js ./backup.kwb ./data/kryzowatch.db`.
+4. Restart the server and verify the catalogue and accounts.
+
+The restore utility validates the AES-GCM authentication tag and SQLite integrity, and preserves a timestamped copy of the previous database. Restore is intentionally an offline operator action, not an unauthenticated web endpoint. Existing older login tokens are invalidated when the session table is introduced; users may need to sign in again.
